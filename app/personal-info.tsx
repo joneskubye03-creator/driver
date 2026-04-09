@@ -252,7 +252,6 @@ export default function PersonalInfoPage() {
             color: '',
             plateNumber: '',
             productionYear: '',
-            seats: '',
             type: '',
             vehicleCategory: '',
             carImage: '',
