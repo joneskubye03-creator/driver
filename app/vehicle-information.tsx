@@ -191,44 +191,80 @@ export default function VehicleInformation() {
 
   // Store raw vehicle documents for looking up doc IDs later
   const [vehicleDocMap, setVehicleDocMap] = useState<Map<string, string>>(new Map());
+  
+  // Track if we've loaded brands to prevent duplicate loads
+  const [hasAttemptedLoad, setHasAttemptedLoad] = useState(false);
 
-  // Load brands from Firestore vehicles_master collection based on vehicleCategory
-  useEffect(() => {
-    const loadBrandsFromFirestore = async () => {
+  // Function to load brands - can be called manually or from useEffect
+  const loadBrandsFromFirestore = async () => {
       setIsLoadingBrands(true);
       
       try {
         const uid = auth.currentUser?.uid || registrationData.uid;
+        console.log('[v0] === VEHICLE INFO LOAD START ===');
+        console.log('[v0] Current UID:', uid);
+        console.log('[v0] Context vehicleCategory:', registrationData.vehicleCategory);
         
         // Step 1: Get vehicleCategory - first try context, then fetch from Firestore
         let vehicleCategory = registrationData.vehicleCategory;
         
         if (!vehicleCategory && uid) {
-          console.log('[v0] No category in context, fetching from Firestore...');
+          console.log('[v0] No category in context, fetching from Firestore drivers/', uid);
           const driverRef = doc(firestore, 'drivers', uid);
           const driverSnap = await getDoc(driverRef);
           
           if (driverSnap.exists()) {
-            vehicleCategory = driverSnap.data()?.vehicle?.vehicleCategory;
-            console.log('[v0] Loaded vehicleCategory from Firestore:', vehicleCategory);
+            const driverData = driverSnap.data();
+            console.log('[v0] Driver document exists. Full data:', JSON.stringify(driverData, null, 2));
+            
+            // Try multiple paths where vehicleCategory might be stored
+            vehicleCategory = driverData?.vehicle?.vehicleCategory || driverData?.vehicleCategory;
+            console.log('[v0] Extracted vehicleCategory:', vehicleCategory);
+          } else {
+            console.log('[v0] Driver document does NOT exist!');
           }
         }
         
         if (!vehicleCategory) {
-          console.log('[v0] No vehicle category found');
+          console.log('[v0] ERROR: No vehicle category found anywhere!');
           setIsLoadingBrands(false);
+          setHasAttemptedLoad(true);
           return;
         }
 
-        console.log('[v0] Loading brands for category:', vehicleCategory);
+        // Normalize to lowercase for consistent querying
+        const normalizedCategory = vehicleCategory.toLowerCase().trim();
+        console.log('[v0] Normalized category for query:', normalizedCategory);
         
-        // Step 2: Query vehicles_master collection FIRST - filtered by vehicleCategory
-        // This is the FIRST query - NOT pricing, NOT services, NOT vehicle_service_rules
+        // Step 2: Query vehicles_master collection filtered by vehicleCategory
+        console.log('[v0] Querying: vehicles_master WHERE vehicleCategory ==', normalizedCategory);
         const vehiclesMasterRef = collection(firestore, 'vehicles_master');
-        const q = query(vehiclesMasterRef, where('vehicleCategory', '==', vehicleCategory));
+        const q = query(vehiclesMasterRef, where('vehicleCategory', '==', normalizedCategory));
         const querySnapshot = await getDocs(q);
         
-        console.log('[v0] vehicles_master query returned', querySnapshot.size, 'documents');
+        console.log('[v0] Query result: Found', querySnapshot.size, 'documents');
+        
+        // DEBUG: If no results, try fetching ALL documents to see what's in the collection
+        if (querySnapshot.size === 0) {
+          console.log('[v0] DEBUG: Query returned 0 results. Fetching ALL documents from vehicles_master...');
+          const allDocsSnapshot = await getDocs(vehiclesMasterRef);
+          console.log('[v0] Total documents in vehicles_master:', allDocsSnapshot.size);
+          
+          if (allDocsSnapshot.size > 0) {
+            console.log('[v0] Sample documents in vehicles_master:');
+            let count = 0;
+            allDocsSnapshot.forEach((docSnap) => {
+              if (count < 5) { // Log first 5 documents
+                const data = docSnap.data();
+                console.log('[v0]   Doc ID:', docSnap.id, '| vehicleCategory:', data.vehicleCategory, '| brand:', data.brand);
+                count++;
+              }
+            });
+            console.log('[v0] Check if your vehicleCategory values match exactly (case-sensitive)!');
+          } else {
+            console.log('[v0] vehicles_master collection is EMPTY!');
+          }
+        }
         
         // Step 3: Group documents by brand and aggregate models
         // Also store the document ID mapping for later service rules lookup
@@ -286,11 +322,35 @@ export default function VehicleInformation() {
         Alert.alert('Error', 'Failed to load vehicle brands. Please try again.');
       } finally {
         setIsLoadingBrands(false);
+        setHasAttemptedLoad(true);
+        console.log('[v0] === VEHICLE INFO LOAD END ===');
       }
     };
-    
-    loadBrandsFromFirestore();
+
+  // Auto-load on mount and when vehicleCategory changes
+  useEffect(() => {
+    // Only load if we haven't already or if we don't have brands yet
+    if (!hasAttemptedLoad || allBrands.length === 0) {
+      loadBrandsFromFirestore();
+    }
   }, [registrationData.vehicleCategory, registrationData.uid]);
+  
+  // Handler for when brand picker is opened - triggers load if needed
+  const handleOpenBrandPicker = () => {
+    console.log('[v0] Brand picker opened');
+    console.log('[v0] Current brands count:', allBrands.length);
+    console.log('[v0] hasAttemptedLoad:', hasAttemptedLoad);
+    
+    if (allBrands.length === 0 && !isLoadingBrands) {
+      console.log('[v0] No brands loaded yet, triggering load...');
+      setHasAttemptedLoad(false); // Reset to allow reload
+      loadBrandsFromFirestore();
+    }
+    
+    if (!isLoadingBrands) {
+      setShowBrandPicker(true);
+    }
+  };
 
   // Filter brands based on search
   useEffect(() => {
@@ -789,7 +849,7 @@ const vehicleUpdateData: any = {
 
   <TouchableOpacity 
   style={[styles.fieldBox, isLoadingBrands && styles.fieldBoxDisabled]} 
-  onPress={() => !isLoadingBrands && setShowBrandPicker(true)}
+  onPress={handleOpenBrandPicker}
   disabled={isLoadingBrands}
   >
   <Text style={styles.fieldLabel}>Vehicle brand</Text>
