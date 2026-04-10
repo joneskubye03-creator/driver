@@ -80,7 +80,7 @@ export default function VehicleInformation() {
     cargoTypes: [],
     tonnage: '',
   });
-  
+
   const [isUploading, setIsUploading] = useState(false);
   const [isLoadingBrands, setIsLoadingBrands] = useState(true);
 
@@ -91,11 +91,11 @@ export default function VehicleInformation() {
   const [showServicesPicker, setShowServicesPicker] = useState(false);
   const [showTonnagePicker, setShowTonnagePicker] = useState(false);
   const [showCargoTypesPicker, setShowCargoTypesPicker] = useState(false);
-  
+
   // All brands loaded from Firestore vehicles_master
   const [allBrands, setAllBrands] = useState<BrandItem[]>([]);
   const [selectedBrand, setSelectedBrand] = useState<BrandItem | null>(null);
-  
+
   // Service rules loaded from vehicle_service_rules
   const [availableServices, setAvailableServices] = useState<string[]>([]);
   const [availableCargoTypes, setAvailableCargoTypes] = useState<string[]>([]);
@@ -191,100 +191,64 @@ export default function VehicleInformation() {
 
   // Store raw vehicle documents for looking up doc IDs later
   const [vehicleDocMap, setVehicleDocMap] = useState<Map<string, string>>(new Map());
-  
-  // Track if we've loaded brands to prevent duplicate loads
-  const [hasAttemptedLoad, setHasAttemptedLoad] = useState(false);
 
-  // Function to load brands - can be called manually or from useEffect
-  const loadBrandsFromFirestore = async () => {
+  // Load brands from Firestore vehicles_master collection based on vehicleCategory
+  useEffect(() => {
+    const loadBrandsFromFirestore = async () => {
       setIsLoadingBrands(true);
-      
+
       try {
         const uid = auth.currentUser?.uid || registrationData.uid;
-        console.log('[v0] === VEHICLE INFO LOAD START ===');
-        console.log('[v0] Current UID:', uid);
-        console.log('[v0] Context vehicleCategory:', registrationData.vehicleCategory);
-        
+
         // Step 1: Get vehicleCategory - first try context, then fetch from Firestore
         let vehicleCategory = registrationData.vehicleCategory;
-        
+
         if (!vehicleCategory && uid) {
-          console.log('[v0] No category in context, fetching from Firestore drivers/', uid);
+          console.log('[v0] No category in context, fetching from Firestore...');
           const driverRef = doc(firestore, 'drivers', uid);
           const driverSnap = await getDoc(driverRef);
-          
+
           if (driverSnap.exists()) {
-            const driverData = driverSnap.data();
-            console.log('[v0] Driver document exists. Full data:', JSON.stringify(driverData, null, 2));
-            
-            // Try multiple paths where vehicleCategory might be stored
-            vehicleCategory = driverData?.vehicle?.vehicleCategory || driverData?.vehicleCategory;
-            console.log('[v0] Extracted vehicleCategory:', vehicleCategory);
-          } else {
-            console.log('[v0] Driver document does NOT exist!');
+            vehicleCategory = driverSnap.data()?.vehicle?.vehicleCategory;
+            console.log('[v0] Loaded vehicleCategory from Firestore:', vehicleCategory);
           }
         }
-        
+
         if (!vehicleCategory) {
-          console.log('[v0] ERROR: No vehicle category found anywhere!');
+          console.log('[v0] No vehicle category found');
           setIsLoadingBrands(false);
-          setHasAttemptedLoad(true);
           return;
         }
 
-        // Normalize to lowercase for consistent querying
-        const normalizedCategory = vehicleCategory.toLowerCase().trim();
-        console.log('[v0] Normalized category for query:', normalizedCategory);
-        
-        // Step 2: Query vehicles_master collection filtered by vehicleCategory
-        console.log('[v0] Querying: vehicles_master WHERE vehicleCategory ==', normalizedCategory);
+        console.log('[v0] Loading brands for category:', vehicleCategory);
+
+        // Step 2: Query vehicles_master collection FIRST - filtered by vehicleCategory
+        // This is the FIRST query - NOT pricing, NOT services, NOT vehicle_service_rules
         const vehiclesMasterRef = collection(firestore, 'vehicles_master');
-        const q = query(vehiclesMasterRef, where('vehicleCategory', '==', normalizedCategory));
+        const q = query(vehiclesMasterRef, where('vehicleCategory', '==', vehicleCategory));
         const querySnapshot = await getDocs(q);
-        
-        console.log('[v0] Query result: Found', querySnapshot.size, 'documents');
-        
-        // DEBUG: If no results, try fetching ALL documents to see what's in the collection
-        if (querySnapshot.size === 0) {
-          console.log('[v0] DEBUG: Query returned 0 results. Fetching ALL documents from vehicles_master...');
-          const allDocsSnapshot = await getDocs(vehiclesMasterRef);
-          console.log('[v0] Total documents in vehicles_master:', allDocsSnapshot.size);
-          
-          if (allDocsSnapshot.size > 0) {
-            console.log('[v0] Sample documents in vehicles_master:');
-            let count = 0;
-            allDocsSnapshot.forEach((docSnap) => {
-              if (count < 5) { // Log first 5 documents
-                const data = docSnap.data();
-                console.log('[v0]   Doc ID:', docSnap.id, '| vehicleCategory:', data.vehicleCategory, '| brand:', data.brand);
-                count++;
-              }
-            });
-            console.log('[v0] Check if your vehicleCategory values match exactly (case-sensitive)!');
-          } else {
-            console.log('[v0] vehicles_master collection is EMPTY!');
-          }
-        }
-        
+
+        console.log('[v0] vehicles_master query returned', querySnapshot.size, 'documents');
+
         // Step 3: Group documents by brand and aggregate models
         // Also store the document ID mapping for later service rules lookup
         const brandMap: Map<string, { models: { name: string; docId: string }[]; vehicleCategory: string }> = new Map();
         const docIdMap: Map<string, string> = new Map(); // key: "brand_model", value: docId
-        
+
         querySnapshot.forEach((docSnap) => {
           const data = docSnap.data();
           const brandName = data.brand;
           const model = data.model;
           const docId = docSnap.id; // This is the actual document ID like "toyota_dyna"
-          
+
           console.log('[v0] Found vehicle:', docId, '- Brand:', brandName, 'Model:', model);
-          
+
           // Store the document ID mapping (brand_model -> docId)
           if (brandName && model) {
             const key = `${brandName}_${model}`.toLowerCase().replace(/\s+/g, '_');
             docIdMap.set(key, docId);
           }
-          
+
           if (brandMap.has(brandName)) {
             const existing = brandMap.get(brandName)!;
             if (model && !existing.models.find(m => m.name === model)) {
@@ -297,9 +261,9 @@ export default function VehicleInformation() {
             });
           }
         });
-        
+
         setVehicleDocMap(docIdMap);
-        
+
         // Convert map to array of BrandItem
         const brands: BrandItem[] = [];
         brandMap.forEach((value, brandName) => {
@@ -310,10 +274,10 @@ export default function VehicleInformation() {
             vehicleCategory: value.vehicleCategory,
           });
         });
-        
+
         // Sort brands alphabetically
         brands.sort((a, b) => a.name.localeCompare(b.name));
-        
+
         console.log('[v0] Loaded unique brands:', brands.length, brands.map(b => `${b.name} (${b.models.length} models)`));
         setAllBrands(brands);
         setFilteredBrands(brands);
@@ -322,35 +286,11 @@ export default function VehicleInformation() {
         Alert.alert('Error', 'Failed to load vehicle brands. Please try again.');
       } finally {
         setIsLoadingBrands(false);
-        setHasAttemptedLoad(true);
-        console.log('[v0] === VEHICLE INFO LOAD END ===');
       }
     };
 
-  // Auto-load on mount and when vehicleCategory changes
-  useEffect(() => {
-    // Only load if we haven't already or if we don't have brands yet
-    if (!hasAttemptedLoad || allBrands.length === 0) {
-      loadBrandsFromFirestore();
-    }
+    loadBrandsFromFirestore();
   }, [registrationData.vehicleCategory, registrationData.uid]);
-  
-  // Handler for when brand picker is opened - triggers load if needed
-  const handleOpenBrandPicker = () => {
-    console.log('[v0] Brand picker opened');
-    console.log('[v0] Current brands count:', allBrands.length);
-    console.log('[v0] hasAttemptedLoad:', hasAttemptedLoad);
-    
-    if (allBrands.length === 0 && !isLoadingBrands) {
-      console.log('[v0] No brands loaded yet, triggering load...');
-      setHasAttemptedLoad(false); // Reset to allow reload
-      loadBrandsFromFirestore();
-    }
-    
-    if (!isLoadingBrands) {
-      setShowBrandPicker(true);
-    }
-  };
 
   // Filter brands based on search
   useEffect(() => {
@@ -374,7 +314,7 @@ export default function VehicleInformation() {
     }
 
     const models = selectedBrand.models || [];
-    
+
     if (modelSearch.trim() === '') {
       setFilteredModels(models);
     } else {
@@ -403,30 +343,30 @@ export default function VehicleInformation() {
         // First try the stored document ID, then fallback to constructed ID
         const constructedKey = `${selectedBrand.name}_${vehicleData.model}`.toLowerCase().replace(/\s+/g, '_');
         const vehicleId = vehicleDocMap.get(constructedKey) || constructedKey;
-        
+
         console.log('[v0] Looking up service rules in vehicle_service_rules/', vehicleId);
-        
+
         // NOW query vehicle_service_rules/{vehicleId} for services, cargoTypes, tonnageOptions
         const serviceRulesRef = doc(firestore, 'vehicle_service_rules', vehicleId);
         const serviceRulesSnap = await getDoc(serviceRulesRef);
-        
+
         if (serviceRulesSnap.exists()) {
           const rules = serviceRulesSnap.data();
           console.log('[v0] Loaded service rules from Firestore:', rules);
-          
+
           // Extract services array
           const services = rules.services || [];
           setAvailableServices(services);
           console.log('[v0] Available services:', services);
-          
+
           // Extract cargoTypes array
           const cargoTypes = rules.cargoTypes || [];
           setAvailableCargoTypes(cargoTypes);
           console.log('[v0] Available cargo types:', cargoTypes);
-          
+
           // Handle tonnageOptions - could be array of strings or numbers
           const tonnage = rules.tonnageOptions || [];
-          const tonnageStrings = tonnage.map((t: number | string) => 
+          const tonnageStrings = tonnage.map((t: number | string) =>
             typeof t === 'number' ? `${t} ton${t > 1 ? 's' : ''}` : t
           );
           setAvailableTonnageOptions(tonnageStrings);
@@ -559,18 +499,18 @@ export default function VehicleInformation() {
     setVehicleData((prev) => ({ ...prev, numberPlate: upper }));
   };
 
-const classifyVehicle = (category: string | undefined) => {
-  if (category === 'motorbike') return 'Motorbike';
-  if (category === 'truck') return 'Truck';
-  if (category === 'minibus') return 'Minibus';
-  if (category === 'car') return 'Car';
-  return '';
+  const classifyVehicle = (category: string | undefined) => {
+    if (category === 'motorbike') return 'Motorbike';
+    if (category === 'truck') return 'Truck';
+    if (category === 'minibus') return 'Minibus';
+    if (category === 'car') return 'Car';
+    return '';
   };
 
   const isFormValid = () => {
     // Required fields: Brand, Model, Production Year, Plate Number, Vehicle Picture, Vehicle License
     // Color is optional
-    const basicFieldsValid = 
+    const basicFieldsValid =
       vehicleData.brand &&
       vehicleData.model &&
       vehicleData.productionYear &&
@@ -582,10 +522,10 @@ const classifyVehicle = (category: string | undefined) => {
 
     // Check services requirement if services are available (for car, motorbike, truck - not bus)
     const servicesValid = !shouldShowServices() || (vehicleData.services && vehicleData.services.length > 0);
-    
+
     // Check cargo types requirement if cargo types are available (for truck)
     const cargoTypesValid = !shouldShowCargoTypes() || (vehicleData.cargoTypes && vehicleData.cargoTypes.length > 0);
-    
+
     // Check tonnage requirement if tonnage options are available (for truck)
     const tonnageValid = !shouldShowTonnage() || vehicleData.tonnage;
 
@@ -659,35 +599,35 @@ const classifyVehicle = (category: string | undefined) => {
 
       // Update Firestore with vehicle data and Cloudinary URLs
       const driverRef = doc(firestore, 'drivers', uid);
-const vehicleUpdateData: any = {
-  'vehicle.brand': vehicleData.brand,
-  'vehicle.model': vehicleData.model,
-  'vehicle.color': vehicleData.color,
-  'vehicle.productionYear': vehicleData.productionYear,
-  'vehicle.plateNumber': vehicleData.numberPlate.trim(),
-  'vehicle.type': classification,
-  'vehicle.vehicleCategory': registrationData.vehicleCategory || '',
-  'vehicle.carImage': vehiclePictureUrl,
-  'vehicle.vehicleLicense': vehicleLicenseUrl,
-  'vehicle.registrationCertificate': vehicleRegistrationUrl,
-  registrationStep: 6,
-  updatedAt: serverTimestamp(),
-  };
-  
-  // Add services if applicable (stored under vehicle object)
-  if (shouldShowServices() && vehicleData.services && vehicleData.services.length > 0) {
-    vehicleUpdateData['vehicle.services'] = vehicleData.services;
-  }
-  
-  // Add cargo types if applicable
-  if (shouldShowCargoTypes() && vehicleData.cargoTypes && vehicleData.cargoTypes.length > 0) {
-  vehicleUpdateData['vehicle.cargoTypes'] = vehicleData.cargoTypes;
-  }
-  
-  // Add tonnage if applicable
-  if (shouldShowTonnage() && vehicleData.tonnage) {
-  vehicleUpdateData['vehicle.tonnage'] = vehicleData.tonnage;
-  }
+      const vehicleUpdateData: any = {
+        'vehicle.brand': vehicleData.brand,
+        'vehicle.model': vehicleData.model,
+        'vehicle.color': vehicleData.color,
+        'vehicle.productionYear': vehicleData.productionYear,
+        'vehicle.plateNumber': vehicleData.numberPlate.trim(),
+        'vehicle.type': classification,
+        'vehicle.vehicleCategory': registrationData.vehicleCategory || '',
+        'vehicle.carImage': vehiclePictureUrl,
+        'vehicle.vehicleLicense': vehicleLicenseUrl,
+        'vehicle.registrationCertificate': vehicleRegistrationUrl,
+        registrationStep: 6,
+        updatedAt: serverTimestamp(),
+      };
+
+      // Add services if applicable (stored under vehicle object)
+      if (shouldShowServices() && vehicleData.services && vehicleData.services.length > 0) {
+        vehicleUpdateData['vehicle.services'] = vehicleData.services;
+      }
+
+      // Add cargo types if applicable
+      if (shouldShowCargoTypes() && vehicleData.cargoTypes && vehicleData.cargoTypes.length > 0) {
+        vehicleUpdateData['vehicle.cargoTypes'] = vehicleData.cargoTypes;
+      }
+
+      // Add tonnage if applicable
+      if (shouldShowTonnage() && vehicleData.tonnage) {
+        vehicleUpdateData['vehicle.tonnage'] = vehicleData.tonnage;
+      }
 
       await updateDoc(driverRef, vehicleUpdateData);
 
@@ -847,23 +787,23 @@ const vehicleUpdateData: any = {
           </TouchableOpacity>
         </View>
 
-  <TouchableOpacity 
-  style={[styles.fieldBox, isLoadingBrands && styles.fieldBoxDisabled]} 
-  onPress={handleOpenBrandPicker}
-  disabled={isLoadingBrands}
-  >
-  <Text style={styles.fieldLabel}>Vehicle brand</Text>
-  {isLoadingBrands ? (
-  <View style={styles.loadingContainer}>
-  <ActivityIndicator size="small" color="#B19CD9" />
-  <Text style={styles.loadingText}>Loading brands...</Text>
-  </View>
-  ) : (
-  <Text style={vehicleData.brand ? styles.fieldValue : styles.fieldPlaceholder}>
-  {vehicleData.brand || 'Select brand'}
-  </Text>
-  )}
-  </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.fieldBox, isLoadingBrands && styles.fieldBoxDisabled]}
+          onPress={() => !isLoadingBrands && setShowBrandPicker(true)}
+          disabled={isLoadingBrands}
+        >
+          <Text style={styles.fieldLabel}>Vehicle brand</Text>
+          {isLoadingBrands ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="small" color="#B19CD9" />
+              <Text style={styles.loadingText}>Loading brands...</Text>
+            </View>
+          ) : (
+            <Text style={vehicleData.brand ? styles.fieldValue : styles.fieldPlaceholder}>
+              {vehicleData.brand || 'Select brand'}
+            </Text>
+          )}
+        </TouchableOpacity>
 
         {/* 2. Model - comes after Brand */}
         <TouchableOpacity
@@ -879,15 +819,15 @@ const vehicleUpdateData: any = {
 
         {/* 3. Services field - shown after model for car, motorbike, truck */}
         {shouldShowServices() && (
-          <TouchableOpacity 
-            style={[styles.fieldBox, !vehicleData.model && styles.fieldBoxDisabled]} 
+          <TouchableOpacity
+            style={[styles.fieldBox, !vehicleData.model && styles.fieldBoxDisabled]}
             onPress={() => vehicleData.model && setShowServicesPicker(true)}
             disabled={!vehicleData.model}
           >
             <Text style={styles.fieldLabel}>Service</Text>
             <Text style={vehicleData.services && vehicleData.services.length > 0 ? styles.fieldValue : styles.fieldPlaceholder}>
-              {vehicleData.services && vehicleData.services.length > 0 
-                ? vehicleData.services.join(', ') 
+              {vehicleData.services && vehicleData.services.length > 0
+                ? vehicleData.services.join(', ')
                 : 'Select services'}
             </Text>
           </TouchableOpacity>
@@ -924,8 +864,8 @@ const vehicleUpdateData: any = {
         )}
 
         {/* 6. Production year */}
-        <TouchableOpacity 
-          style={[styles.fieldBox, (!vehicleData.brand || !vehicleData.model) && styles.fieldBoxDisabled]} 
+        <TouchableOpacity
+          style={[styles.fieldBox, (!vehicleData.brand || !vehicleData.model) && styles.fieldBoxDisabled]}
           onPress={() => vehicleData.brand && vehicleData.model && setShowYearPicker(true)}
           disabled={!vehicleData.brand || !vehicleData.model}
         >
@@ -1006,19 +946,19 @@ const vehicleUpdateData: any = {
             />
           </View>
           <FlatList
-  data={filteredBrands}
-  keyExtractor={(item, index) => `${item.id}-${index}`}
-  renderItem={({ item }) => (
-  <TouchableOpacity style={styles.listItem} onPress={() => handleBrandSelect(item)}>
-  <Text style={styles.listItemText}>{item.name}</Text>
-  <Text style={styles.modelCount}>{item.models.length} models</Text>
-  </TouchableOpacity>
-  )}
-  ListEmptyComponent={
-  <View style={styles.emptyList}>
-  <Text style={styles.emptyListText}>No brands found for this category</Text>
-  </View>
-  }
+            data={filteredBrands}
+            keyExtractor={(item, index) => `${item.id}-${index}`}
+            renderItem={({ item }) => (
+              <TouchableOpacity style={styles.listItem} onPress={() => handleBrandSelect(item)}>
+                <Text style={styles.listItemText}>{item.name}</Text>
+                <Text style={styles.modelCount}>{item.models.length} models</Text>
+              </TouchableOpacity>
+            )}
+            ListEmptyComponent={
+              <View style={styles.emptyList}>
+                <Text style={styles.emptyListText}>No brands found for this category</Text>
+              </View>
+            }
           />
         </View>
       </Modal>
@@ -1126,8 +1066,8 @@ const vehicleUpdateData: any = {
             }}
           />
           <View style={styles.modalFooter}>
-            <TouchableOpacity 
-              style={styles.doneButton} 
+            <TouchableOpacity
+              style={styles.doneButton}
               onPress={() => setShowServicesPicker(false)}
             >
               <Text style={styles.doneButtonText}>Done</Text>
@@ -1136,69 +1076,69 @@ const vehicleUpdateData: any = {
         </View>
       </Modal>
 
-  {/* Cargo Types Picker Modal */}
-  <Modal visible={showCargoTypesPicker} animationType="slide" transparent={false}>
-  <View style={styles.modalContainer}>
-  <View style={styles.modalHeader}>
-  <Text style={styles.modalTitle}>Select Cargo Types</Text>
-  <TouchableOpacity onPress={() => setShowCargoTypesPicker(false)} style={styles.modalClose}>
-  <X color="#fff" size={28} />
-  </TouchableOpacity>
-  </View>
-  <View style={styles.servicesInfo}>
-  <Text style={styles.servicesInfoText}>Select the cargo types you can transport</Text>
-  </View>
-  <FlatList
-  data={availableCargoTypes}
-  keyExtractor={(item) => item}
-  renderItem={({ item }) => {
-  const isSelected = vehicleData.cargoTypes?.includes(item);
-  return (
-  <TouchableOpacity
-  style={[styles.listItem, isSelected && styles.listItemSelected]}
-  onPress={() => handleCargoTypeSelect(item)}
-  >
-  <Text style={styles.listItemText}>{item.charAt(0).toUpperCase() + item.slice(1)}</Text>
-  {isSelected && <Text style={styles.checkMark}>✓</Text>}
-  </TouchableOpacity>
-  );
-  }}
-  />
-  <View style={styles.modalFooter}>
-  <TouchableOpacity
-  style={styles.doneButton}
-  onPress={() => setShowCargoTypesPicker(false)}
-  >
-  <Text style={styles.doneButtonText}>Done</Text>
-  </TouchableOpacity>
-  </View>
-  </View>
-  </Modal>
+      {/* Cargo Types Picker Modal */}
+      <Modal visible={showCargoTypesPicker} animationType="slide" transparent={false}>
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Select Cargo Types</Text>
+            <TouchableOpacity onPress={() => setShowCargoTypesPicker(false)} style={styles.modalClose}>
+              <X color="#fff" size={28} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.servicesInfo}>
+            <Text style={styles.servicesInfoText}>Is your truck enclosed or open trailer?</Text>
+          </View>
+          <FlatList
+            data={availableCargoTypes}
+            keyExtractor={(item) => item}
+            renderItem={({ item }) => {
+              const isSelected = vehicleData.cargoTypes?.includes(item);
+              return (
+                <TouchableOpacity
+                  style={[styles.listItem, isSelected && styles.listItemSelected]}
+                  onPress={() => handleCargoTypeSelect(item)}
+                >
+                  <Text style={styles.listItemText}>{item.charAt(0).toUpperCase() + item.slice(1)}</Text>
+                  {isSelected && <Text style={styles.checkMark}>✓</Text>}
+                </TouchableOpacity>
+              );
+            }}
+          />
+          <View style={styles.modalFooter}>
+            <TouchableOpacity
+              style={styles.doneButton}
+              onPress={() => setShowCargoTypesPicker(false)}
+            >
+              <Text style={styles.doneButtonText}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
-  {/* Tonnage Picker Modal */}
-  <Modal visible={showTonnagePicker} animationType="slide" transparent={false}>
-  <View style={styles.modalContainer}>
-  <View style={styles.modalHeader}>
-  <Text style={styles.modalTitle}>Select Tonnage</Text>
-  <TouchableOpacity onPress={() => setShowTonnagePicker(false)} style={styles.modalClose}>
-  <X color="#fff" size={28} />
-  </TouchableOpacity>
-  </View>
-  <FlatList
-  data={availableTonnageOptions}
-  keyExtractor={(item) => item}
-  renderItem={({ item }) => (
-  <TouchableOpacity
-  style={[styles.listItem, vehicleData.tonnage === item && styles.listItemSelected]}
-  onPress={() => handleTonnageSelect(item)}
-  >
-  <Text style={styles.listItemText}>{item}</Text>
-  {vehicleData.tonnage === item && <Text style={styles.checkMark}>✓</Text>}
-  </TouchableOpacity>
-  )}
-  />
-  </View>
-  </Modal>
+      {/* Tonnage Picker Modal */}
+      <Modal visible={showTonnagePicker} animationType="slide" transparent={false}>
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Select Tonnage</Text>
+            <TouchableOpacity onPress={() => setShowTonnagePicker(false)} style={styles.modalClose}>
+              <X color="#fff" size={28} />
+            </TouchableOpacity>
+          </View>
+          <FlatList
+            data={availableTonnageOptions}
+            keyExtractor={(item) => item}
+            renderItem={({ item }) => (
+              <TouchableOpacity
+                style={[styles.listItem, vehicleData.tonnage === item && styles.listItemSelected]}
+                onPress={() => handleTonnageSelect(item)}
+              >
+                <Text style={styles.listItemText}>{item}</Text>
+                {vehicleData.tonnage === item && <Text style={styles.checkMark}>✓</Text>}
+              </TouchableOpacity>
+            )}
+          />
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1328,14 +1268,14 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 32,
   },
- progressContainer: {
+  progressContainer: {
     marginBottom: 16,
   },
   progressText: {
     color: '#fff',
     fontSize: 16,
     marginBottom: 8,
-     textAlign: 'center',
+    textAlign: 'center',
   },
   progressBar: {
     height: 6,
