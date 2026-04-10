@@ -10,7 +10,6 @@ import GlobalRideRequestOverlay from '@/components/GlobalRideRequestOverlay';
 function SplashScreen({ onFinish }: { onFinish: () => void }) {
   const fadeAnim = new Animated.Value(0);
   const scaleAnim = new Animated.Value(0.3);
-  const glowAnim = new Animated.Value(0);
 
   useEffect(() => {
     console.log('[v0] SplashScreen mounted');
@@ -26,14 +25,6 @@ function SplashScreen({ onFinish }: { onFinish: () => void }) {
         duration: 2500,
         useNativeDriver: true,
       }),
-      Animated.sequence([
-        Animated.delay(800),
-        Animated.timing(glowAnim, {
-          toValue: 1,
-          duration: 1200,
-          useNativeDriver: true,
-        }),
-      ]),
     ]).start();
 
     const timer = setTimeout(() => {
@@ -55,17 +46,10 @@ function SplashScreen({ onFinish }: { onFinish: () => void }) {
           },
         ]}
       >
-        <Animated.View
-          style={[
-            splashStyles.glowContainer,
-            {
-              opacity: glowAnim,
-            },
-          ]}
-        >
+        <View style={splashStyles.textContainer}>
           <Text style={splashStyles.logoTextMain}>Aletwende</Text>
           <Text style={splashStyles.logoTextSub}>Driver</Text>
-        </Animated.View>
+        </View>
       </Animated.View>
     </View>
   );
@@ -82,25 +66,19 @@ const splashStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  glowContainer: {
+  textContainer: {
     alignItems: 'center',
   },
   logoTextMain: {
     fontSize: 56,
     fontWeight: 'bold',
     color: '#fff',
-    textShadowColor: 'rgba(255, 255, 255, 0.8)',
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 20,
     letterSpacing: 2,
   },
   logoTextSub: {
     fontSize: 48,
     fontWeight: 'bold',
     color: '#00d9ff',
-    textShadowColor: 'rgba(0, 217, 255, 0.8)',
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 30,
     letterSpacing: 4,
     marginTop: -8,
   },
