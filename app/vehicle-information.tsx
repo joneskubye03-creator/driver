@@ -52,7 +52,8 @@ interface VehicleData {
   vehicleLicense: string;
   vehicleRegistration: string;
   services?: string[];
-  cargoTypes?: string[];
+  cargoType?: string; // Single select: 'open' or 'enclosed'
+  refrigerationType?: string; // Only for enclosed: 'refrigerated' or 'non_refrigerated'
   tonnage?: string;
 }
 
@@ -77,7 +78,8 @@ export default function VehicleInformation() {
     vehicleLicense: '',
     vehicleRegistration: '',
     services: [],
-    cargoTypes: [],
+    cargoType: '', // Single select
+    refrigerationType: '', // Only for enclosed cargo type
     tonnage: '',
   });
 
@@ -90,7 +92,8 @@ export default function VehicleInformation() {
   const [showYearPicker, setShowYearPicker] = useState(false);
   const [showServicesPicker, setShowServicesPicker] = useState(false);
   const [showTonnagePicker, setShowTonnagePicker] = useState(false);
-  const [showCargoTypesPicker, setShowCargoTypesPicker] = useState(false);
+  const [showCargoTypePicker, setShowCargoTypePicker] = useState(false);
+  const [showRefrigerationPicker, setShowRefrigerationPicker] = useState(false);
 
   // All brands loaded from Firestore vehicles_master
   const [allBrands, setAllBrands] = useState<BrandItem[]>([]);
@@ -126,7 +129,6 @@ export default function VehicleInformation() {
         return {
           title: 'Certificate of Registration',
           instructions: ['Please upload a picture of the Certificate of Registration'],
-          optional: true,
         };
     }
   };
@@ -407,7 +409,15 @@ export default function VehicleInformation() {
   };
 
   const handleBrandSelect = (item: BrandItem) => {
-    setVehicleData((prev) => ({ ...prev, brand: item.name, model: '', services: [], cargoTypes: [], tonnage: '' }));
+    setVehicleData((prev) => ({ 
+      ...prev, 
+      brand: item.name, 
+      model: '', 
+      services: [], 
+      cargoType: '', 
+      refrigerationType: '',
+      tonnage: '' 
+    }));
     setSelectedBrand(item);
     setBrandSearch('');
     setShowBrandPicker(false);
@@ -462,15 +472,29 @@ export default function VehicleInformation() {
     return availableTonnageOptions.length > 0;
   };
 
+  // Single select for cargo type - reset refrigerationType when changing
   const handleCargoTypeSelect = (cargoType: string) => {
-    setVehicleData((prev) => {
-      const currentCargoTypes = prev.cargoTypes || [];
-      if (currentCargoTypes.includes(cargoType)) {
-        return { ...prev, cargoTypes: currentCargoTypes.filter(c => c !== cargoType) };
-      } else {
-        return { ...prev, cargoTypes: [...currentCargoTypes, cargoType] };
-      }
-    });
+    setVehicleData((prev) => ({
+      ...prev,
+      cargoType,
+      // Reset refrigerationType when cargo type changes
+      refrigerationType: cargoType === 'enclosed' ? prev.refrigerationType : '',
+    }));
+    setShowCargoTypePicker(false);
+  };
+
+  // Handler for refrigeration type (only for enclosed trucks)
+  const handleRefrigerationTypeSelect = (refrigerationType: string) => {
+    setVehicleData((prev) => ({
+      ...prev,
+      refrigerationType,
+    }));
+    setShowRefrigerationPicker(false);
+  };
+
+  // Check if refrigeration field should be shown (only when cargoType is 'enclosed')
+  const shouldShowRefrigeration = (): boolean => {
+    return registrationData.vehicleCategory === 'truck' && vehicleData.cargoType === 'enclosed';
   };
 
   const validatePlate = (text: string) => {
@@ -508,28 +532,46 @@ export default function VehicleInformation() {
   };
 
   const isFormValid = () => {
-    // Required fields: Brand, Model, Production Year, Plate Number, Vehicle Picture, Vehicle License
-    // Color is optional
+    const category = registrationData.vehicleCategory;
+    
+    // Common required fields for ALL categories:
+    // - vehicle image, vehicle license, certificate of registration (now required)
+    // - brand, model, productionYear, plateNumber, color (now required)
     const basicFieldsValid =
       vehicleData.brand &&
       vehicleData.model &&
+      vehicleData.color && // Now required for all
       vehicleData.productionYear &&
       vehicleData.numberPlate &&
       vehicleData.numberPlate.length === 8 &&
       !plateError &&
       vehicleData.vehiclePicture &&
-      vehicleData.vehicleLicense;
+      vehicleData.vehicleLicense &&
+      vehicleData.vehicleRegistration; // Now required for all
 
-    // Check services requirement if services are available (for car, motorbike, truck - not bus)
-    const servicesValid = !shouldShowServices() || (vehicleData.services && vehicleData.services.length > 0);
+    // TRUCK validation: services, tonnage, cargoType, refrigerationType (if enclosed)
+    if (category === 'truck') {
+      const servicesValid = vehicleData.services && vehicleData.services.length > 0;
+      const tonnageValid = !!vehicleData.tonnage;
+      const cargoTypeValid = !!vehicleData.cargoType;
+      // Refrigeration is required ONLY if cargoType is 'enclosed'
+      const refrigerationValid = vehicleData.cargoType !== 'enclosed' || !!vehicleData.refrigerationType;
+      
+      return basicFieldsValid && servicesValid && tonnageValid && cargoTypeValid && refrigerationValid && !isUploading;
+    }
+    
+    // CAR and MOTORBIKE validation: services required
+    if (category === 'car' || category === 'motorbike') {
+      const servicesValid = vehicleData.services && vehicleData.services.length > 0;
+      return basicFieldsValid && servicesValid && !isUploading;
+    }
+    
+    // BUS validation: no services, tonnage, cargoType needed (services auto-set to 'ride')
+    if (category === 'minibus') {
+      return basicFieldsValid && !isUploading;
+    }
 
-    // Check cargo types requirement if cargo types are available (for truck)
-    const cargoTypesValid = !shouldShowCargoTypes() || (vehicleData.cargoTypes && vehicleData.cargoTypes.length > 0);
-
-    // Check tonnage requirement if tonnage options are available (for truck)
-    const tonnageValid = !shouldShowTonnage() || vehicleData.tonnage;
-
-    return basicFieldsValid && servicesValid && cargoTypesValid && tonnageValid && !isUploading;
+    return basicFieldsValid && !isUploading;
   };
 
   const handleNext = async () => {
@@ -618,10 +660,20 @@ export default function VehicleInformation() {
       if (shouldShowServices() && vehicleData.services && vehicleData.services.length > 0) {
         vehicleUpdateData['vehicle.services'] = vehicleData.services;
       }
+      
+      // For minibus/bus, auto-set services to 'ride'
+      if (registrationData.vehicleCategory === 'minibus') {
+        vehicleUpdateData['vehicle.services'] = ['ride'];
+      }
 
-      // Add cargo types if applicable
-      if (shouldShowCargoTypes() && vehicleData.cargoTypes && vehicleData.cargoTypes.length > 0) {
-        vehicleUpdateData['vehicle.cargoTypes'] = vehicleData.cargoTypes;
+      // Add cargo type if applicable (single select)
+      if (shouldShowCargoTypes() && vehicleData.cargoType) {
+        vehicleUpdateData['vehicle.cargoType'] = vehicleData.cargoType;
+      }
+
+      // Add refrigeration type if applicable (only for enclosed trucks)
+      if (shouldShowRefrigeration() && vehicleData.refrigerationType) {
+        vehicleUpdateData['vehicle.refrigerationType'] = vehicleData.refrigerationType;
       }
 
       // Add tonnage if applicable
@@ -775,9 +827,6 @@ export default function VehicleInformation() {
             style={styles.imageBox}
             onPress={() => handleImageTypePress('vehicleRegistration')}
           >
-            <View style={styles.optionalBadgeSmall}>
-              <Text style={styles.optionalTextSmall}>Optional</Text>
-            </View>
             {vehicleData.vehicleRegistration ? (
               <Image source={{ uri: vehicleData.vehicleRegistration }} style={styles.uploadedImage} />
             ) : (
@@ -847,23 +896,38 @@ export default function VehicleInformation() {
           </TouchableOpacity>
         )}
 
-        {/* 5. Cargo types field - for trucks only (after tonnage) */}
+        {/* 5. Cargo Type field - SINGLE SELECT for trucks only */}
         {shouldShowCargoTypes() && (
           <TouchableOpacity
             style={[styles.fieldBox, !vehicleData.model && styles.fieldBoxDisabled]}
-            onPress={() => vehicleData.model && setShowCargoTypesPicker(true)}
+            onPress={() => vehicleData.model && setShowCargoTypePicker(true)}
             disabled={!vehicleData.model}
           >
             <Text style={styles.fieldLabel}>Cargo Type</Text>
-            <Text style={vehicleData.cargoTypes && vehicleData.cargoTypes.length > 0 ? styles.fieldValue : styles.fieldPlaceholder}>
-              {vehicleData.cargoTypes && vehicleData.cargoTypes.length > 0
-                ? vehicleData.cargoTypes.join(', ')
-                : 'Select cargo types'}
+            <Text style={vehicleData.cargoType ? styles.fieldValue : styles.fieldPlaceholder}>
+              {vehicleData.cargoType 
+                ? vehicleData.cargoType.charAt(0).toUpperCase() + vehicleData.cargoType.slice(1)
+                : 'Select cargo type'}
             </Text>
           </TouchableOpacity>
         )}
 
-        {/* 6. Production year */}
+        {/* 6. Refrigeration Type - ONLY shown when cargoType is 'enclosed' */}
+        {shouldShowRefrigeration() && (
+          <TouchableOpacity
+            style={styles.fieldBox}
+            onPress={() => setShowRefrigerationPicker(true)}
+          >
+            <Text style={styles.fieldLabel}>Refrigeration Type</Text>
+            <Text style={vehicleData.refrigerationType ? styles.fieldValue : styles.fieldPlaceholder}>
+              {vehicleData.refrigerationType 
+                ? (vehicleData.refrigerationType === 'refrigerated' ? 'Refrigerated' : 'Non-Refrigerated')
+                : 'Select refrigeration type'}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {/* 7. Production year */}
         <TouchableOpacity
           style={[styles.fieldBox, (!vehicleData.brand || !vehicleData.model) && styles.fieldBoxDisabled]}
           onPress={() => vehicleData.brand && vehicleData.model && setShowYearPicker(true)}
@@ -890,9 +954,9 @@ export default function VehicleInformation() {
         </View>
         {plateError ? <Text style={styles.errorText}>{plateError}</Text> : null}
 
-        {/* Vehicle color - keep for document but don't require */}
+        {/* Vehicle color - REQUIRED */}
         <TouchableOpacity style={styles.fieldBox} onPress={() => setShowColorPicker(true)}>
-          <Text style={styles.fieldLabel}>Vehicle color (optional)</Text>
+          <Text style={styles.fieldLabel}>Vehicle color</Text>
           <Text style={vehicleData.color ? styles.fieldValue : styles.fieldPlaceholder}>
             {vehicleData.color || 'Select color'}
           </Text>
@@ -1076,12 +1140,12 @@ export default function VehicleInformation() {
         </View>
       </Modal>
 
-      {/* Cargo Types Picker Modal */}
-      <Modal visible={showCargoTypesPicker} animationType="slide" transparent={false}>
+      {/* Cargo Type Picker Modal - SINGLE SELECT */}
+      <Modal visible={showCargoTypePicker} animationType="slide" transparent={false}>
         <View style={styles.modalContainer}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Select Cargo Types</Text>
-            <TouchableOpacity onPress={() => setShowCargoTypesPicker(false)} style={styles.modalClose}>
+            <Text style={styles.modalTitle}>Select Cargo Type</Text>
+            <TouchableOpacity onPress={() => setShowCargoTypePicker(false)} style={styles.modalClose}>
               <X color="#fff" size={28} />
             </TouchableOpacity>
           </View>
@@ -1092,7 +1156,7 @@ export default function VehicleInformation() {
             data={availableCargoTypes}
             keyExtractor={(item) => item}
             renderItem={({ item }) => {
-              const isSelected = vehicleData.cargoTypes?.includes(item);
+              const isSelected = vehicleData.cargoType === item;
               return (
                 <TouchableOpacity
                   style={[styles.listItem, isSelected && styles.listItemSelected]}
@@ -1104,14 +1168,38 @@ export default function VehicleInformation() {
               );
             }}
           />
-          <View style={styles.modalFooter}>
-            <TouchableOpacity
-              style={styles.doneButton}
-              onPress={() => setShowCargoTypesPicker(false)}
-            >
-              <Text style={styles.doneButtonText}>Done</Text>
+        </View>
+      </Modal>
+
+      {/* Refrigeration Type Picker Modal - Only for enclosed cargo */}
+      <Modal visible={showRefrigerationPicker} animationType="slide" transparent={false}>
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Refrigeration Type</Text>
+            <TouchableOpacity onPress={() => setShowRefrigerationPicker(false)} style={styles.modalClose}>
+              <X color="#fff" size={28} />
             </TouchableOpacity>
           </View>
+          <View style={styles.servicesInfo}>
+            <Text style={styles.servicesInfoText}>Is your truck refrigerated?</Text>
+          </View>
+          <FlatList
+            data={['refrigerated', 'non_refrigerated']}
+            keyExtractor={(item) => item}
+            renderItem={({ item }) => {
+              const isSelected = vehicleData.refrigerationType === item;
+              const displayText = item === 'refrigerated' ? 'Refrigerated' : 'Non-Refrigerated';
+              return (
+                <TouchableOpacity
+                  style={[styles.listItem, isSelected && styles.listItemSelected]}
+                  onPress={() => handleRefrigerationTypeSelect(item)}
+                >
+                  <Text style={styles.listItemText}>{displayText}</Text>
+                  {isSelected && <Text style={styles.checkMark}>✓</Text>}
+                </TouchableOpacity>
+              );
+            }}
+          />
         </View>
       </Modal>
 

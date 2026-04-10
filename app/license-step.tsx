@@ -182,14 +182,13 @@ export default function DriverLicensePage() {
     <View style={styles.container}>
       <View style={styles.header}>
         <View style={{ width: 28 }} />
-        <Text style={styles.headerText}>Driver license</Text>
+        <Text style={styles.headerTitleLarge}>Driver License</Text>
         <TouchableOpacity>
           <Text style={styles.helpText}>Help</Text>
         </TouchableOpacity>
       </View>
 
-      <View style={styles.content}>
-        <Text style={styles.title}>Driver license</Text>
+      <View style={styles.content}
 
         <View style={styles.imagesContainer}>
           {/* License Image */}
@@ -323,14 +322,19 @@ export default function DriverLicensePage() {
 }
 
 const styles = StyleSheet.create({
-  // original styles preserved
   container: { flex: 1, backgroundColor: '#1a1a1a' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: 20, paddingTop: Platform.OS === 'ios' ? 60 : 40, paddingBottom: 20 },
+  header: { 
+    flexDirection: 'row', 
+    justifyContent: 'space-between', 
+    alignItems: 'center',
+    paddingHorizontal: 20, 
+    paddingTop: Platform.OS === 'ios' ? 50 : 30, 
+    paddingBottom: 16 
+  },
   headerText: { color: '#fff', fontSize: 18, fontWeight: '600' },
+  headerTitleLarge: { color: '#fff', fontSize: 24, fontWeight: '700' },
   helpText: { color: '#4a9eff', fontSize: 16 },
-  content: { flex: 1, paddingHorizontal: 24, paddingTop: 20 },
-  title: { fontSize: 32, fontWeight: 'bold', color: '#fff', marginBottom: 32, textAlign: 'left', paddingHorizontal: 0 },
+  content: { flex: 1, paddingHorizontal: 24, paddingTop: 16 },
   imagesContainer: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 32, gap: 16 },
   imageBox: { flex: 1, alignItems: 'center' },
   placeholderBox: { width: '100%', aspectRatio: 1, borderRadius: 16, backgroundColor: '#3a3a3a',

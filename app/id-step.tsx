@@ -253,50 +253,48 @@ export default function IdStepPage() {
   if (showInstructions) {
     return (
       <View style={styles.container}>
-        <View style={styles.header}>
+        <View style={styles.headerCompact}>
           <TouchableOpacity onPress={() => setShowInstructions(null)}>
             <ArrowLeft color="#fff" size={28} />
           </TouchableOpacity>
-          <Text style={styles.headerText}>
-            {showInstructions === 'front' ? 'Id front' : 'Id back'}
+          <Text style={styles.headerTitleLarge}>
+            {showInstructions === 'front' ? 'ID Front' : 'ID Back'}
           </Text>
           <View style={{ width: 28 }} />
         </View>
 
-        <View style={styles.content}>
-          <Text style={styles.title}>Id</Text>
-
+        <View style={styles.instructionContent}>
           <View style={styles.instructionsContainer}>
             <View style={styles.instructionItem}>
-              <Text style={styles.checkmark}></Text>
+              <Text style={styles.checkmark}>✓</Text>
               <Text style={styles.instructionText}>
-                Take a picture of your original <Text style={styles.boldText}>id.</Text>
+                Take a picture of your original <Text style={styles.boldText}>ID.</Text>
               </Text>
             </View>
 
             <View style={styles.instructionItem}>
-              <Text style={styles.checkmark}></Text>
+              <Text style={styles.checkmark}>✓</Text>
               <Text style={styles.instructionText}>
-                Please don't use screenshots, copies, or printed photos.
+                Please don&apos;t use screenshots, copies, or printed photos.
               </Text>
             </View>
 
             <View style={styles.instructionItem}>
-              <Text style={styles.checkmark}></Text>
+              <Text style={styles.checkmark}>✓</Text>
               <Text style={styles.instructionText}>
                 No filters, your face and all the details must be clearly visible
               </Text>
             </View>
           </View>
 
-          <View style={styles.illustrationContainer}>
-            <View style={styles.illustrationBox}>
-              <Text style={styles.illustrationText}>ID</Text>
+          <View style={styles.illustrationContainerFixed}>
+            <View style={styles.illustrationBoxSmall}>
+              <Text style={styles.illustrationTextSmall}>ID</Text>
             </View>
           </View>
         </View>
 
-        <View style={styles.footer}>
+        <View style={styles.footerFixed}>
           <TouchableOpacity style={styles.primaryButton} onPress={openCamera}>
             <Text style={styles.primaryButtonText}>Take a new picture</Text>
           </TouchableOpacity>
@@ -418,13 +416,26 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 20,
-    paddingTop: Platform.OS === 'ios' ? 60 : 40,
-    paddingBottom: 20,
+    paddingTop: Platform.OS === 'ios' ? 50 : 30,
+    paddingBottom: 16,
+  },
+  headerCompact: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: Platform.OS === 'ios' ? 50 : 30,
+    paddingBottom: 12,
   },
   headerText: {
     color: '#fff',
     fontSize: 18,
     fontWeight: '600',
+  },
+  headerTitleLarge: {
+    color: '#fff',
+    fontSize: 24,
+    fontWeight: '700',
   },
   helpText: {
     color: '#4a9eff',
@@ -433,7 +444,12 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 24,
-    paddingTop: 20,
+    paddingTop: 16,
+  },
+  instructionContent: {
+    flex: 1,
+    paddingHorizontal: 24,
+    paddingTop: 8,
   },
   title: {
     fontSize: 32,
@@ -589,6 +605,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  illustrationContainerFixed: {
+    height: 160,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 20,
+    marginBottom: 20,
+  },
   illustrationBox: {
     width: 200,
     height: 200,
@@ -597,8 +620,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  illustrationBoxSmall: {
+    width: 140,
+    height: 140,
+    backgroundColor: '#B19CD9',
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   illustrationText: {
     fontSize: 80,
+  },
+  illustrationTextSmall: {
+    fontSize: 50,
+  },
+  footerFixed: {
+    paddingHorizontal: 24,
+    paddingBottom: Platform.OS === 'ios' ? 40 : 30,
+    paddingTop: 16,
   },
   primaryButton: {
     backgroundColor: '#B19CD9',
